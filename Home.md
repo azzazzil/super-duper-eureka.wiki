@@ -52,7 +52,8 @@ For translated forms, the tjosn of the form can be found in the submission view 
 All shared functions used to export a form or an assessment submission are located in `~\wwwroot\js\Helpers\export-submission.js`. Those functions are:
 1. getFormFields.
  creates a new structure to hold all neccessery info to build the form
- the structure is the following:
+ the structure is the an object contains objects having the following structure:
+```
  {
      label: the label of the input,
      type: the type of the input,
@@ -78,3 +79,61 @@ All shared functions used to export a form or an assessment submission are locat
          skipped: boolean value tells if the section is skiped or no
      }
  }
+```
+
+Every object from the previous structure is mapped using the name of the input. If the input has not name, it would be named `not_named-{i}` where {i} is an index indicate the current number of non-named inputs.
+
+This function only loop over all fields, check if the field is exportable, get the labels and any other needed info, and add them all.
+
+2. fillFormValues.
+This function, doesn't return anything, but fills the values of the objects returned by `getFormFields`
+> * Inputs: 
+> > * formFields: object returned by `getFormFields`
+> > * valuesJson: the json object that holds the values of the submission
+
+This function just loop over the values submitted for the form/submission, check if the `formFields` has the name of the current value object, and the current value object has values, then the following is done:
+> * If the field is location, it may be a longitude, latitude, title or description. So for now, only long and lat are added.
+> * If the field is select, the form field already has all options, but all are initialized to `selected = false`. So, just loop through these options, search for the matching one, and set it as selected.
+> * If the field is checkbox or radio group or autocomplete, the form field already has all options, but all are initialized to `selected = false`. So, just loop through these options, search for the matching one, and set it as selected.
+> * If the field is lookup, create an array to contain the references IDs to the lookup values, then add the text value to the values array, and the id of the reference submission to the `idRef` array.
+> * If the field is pageseparator, and if it has value `skip`, then the section is skipped. Else, the section is submitted.
+> * For all other types, take the first (and only) value. but for an assessment field, we take the second value (the color) as well to set as the background color, and for date time fields, remove the 'T'.
+
+Only for page separator, if it has no value, then it is added after the submit (the form is edited and a new pageseperator is added after the submission), so, we don't render it.
+
+3. filterConditionals.
+Set render flag to false if the field is based on other field's value that is not selected.
+* Inputs:
+> * form: objects returned by `getFormFields` with values filled by `fillFormValues`
+
+This function loops through all inputs in the built structure in `getFormFields` and `fillFormValues`, see if the current input is shown if other input's value is selected. If not, this object is set to `render = false`.
+
+4. filterSections.
+This function sets render flag to false for all fields in a section if the section is based on other field's value that is not selected.
+* Inputs:
+> * form: objects returned by `getFormFields` with values filled by `fillFormValues`
+
+This function loops through all inputs in the built structure in `getFormFields` and `fillFormValues`, see if the current input is in a section that has the attribute `render` set to true. If not, this object is set to `render = false`.
+
+5. renderFormData.
+As mentioned before, the used library to create the pdf file is `html2pdf`, takes an html element and render its content in the pdf. So, our job is to prepare the content of the pdf by creating the html element and filling it with the data.
+* Inputs:
+> * formData: objects returned by `getFormFields` with values filled by `fillFormValues`.
+> * container: id of the html element that we will render the fields in.
+
+This function loops through every input in `formData`, check if the `render` flag is set to true, then create the appropriate elements for its label and value, and finally add them to the container.
+
+6. savePdf.
+First, we define the setting for the exporting operation:
+```
+let opt = {
+    margin: 0,
+    filename: `${fileName}.pdf`,
+    image: { type: 'jpeg', quality: 1 },
+    html2canvas: { scale: 2, scrollX: 0, scrollY: 0, width: 793 },
+    jsPDF: { unit: 'in', format: 'A4', orientation: 'portrait' }
+};
+```
+Margin is the margin in the page. File name is the name of the file. Image, the type and quality of the exported image. html2canvas, has the width set to 793, which is the with of `A4` page.
+
+Then, we just save the file.
