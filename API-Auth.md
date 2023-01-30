@@ -41,53 +41,34 @@ public @interface AuthorizationRule {
 - `condition`: The condition expression that should be tested by the filter. It can be a simple condition like `OWNS_VEHICLE`, or more complex one, like: `OWNS_VEHICLE AND (OWNS_DRIVER OR OWNS_DEVICE)`.
 
 ## `AuthorizationRole`
-An Enum defines the roles that can request the APIs. It has a method `doesRoleMatchAccountType:boolean` that is overridden by every role to check the matching between the role of the user that is calling the API and the required role. All current roles can be checked using their types, except for `System` accounts as they are checked using the flag `systemAccount`.
-```java
-public enum AuthorizationRole {
-    NONE {
-        @Override
-        public boolean doesRoleMatchAccountType(AccountDto accountDto) {
-            return true;
-        }
-    },
-    CLIENT {
-        @Override
-        public boolean doesRoleMatchAccountType(AccountDto accountDto) {
-            return accountDto != null && accountDto.getType().compareTo(AccountTypes.CLIENT) == 0;
-        }
-    },
-    COMPANY {
-        @Override
-        public boolean doesRoleMatchAccountType(AccountDto accountDto) {
-            return accountDto != null && accountDto.getType().compareTo(AccountTypes.COMPANY) == 0;
-        }
-    },
-    PARTNER {
-        @Override
-        public boolean doesRoleMatchAccountType(AccountDto accountDto) {
-            return accountDto != null && accountDto.getType().compareTo(AccountTypes.PARTNER) == 0;
-        }
-    },
-    ADMIN {
-        @Override
-        public boolean doesRoleMatchAccountType(AccountDto accountDto) {
-            return accountDto != null && accountDto.getType().compareTo(AccountTypes.ADMIN) == 0;
-        }
-    },
-    DRIVER {
-        @Override
-        public boolean doesRoleMatchAccountType(AccountDto accountDto) {
-            return accountDto != null && accountDto.getType().compareTo(AccountTypes.DRIVER) == 0;
-        }
-    },
-    SYSTEM {
-        @Override
-        public boolean doesRoleMatchAccountType(AccountDto accountDto) {
-            return accountDto != null && accountDto.isSystemAccount();
-        }
-    };
-    
-    public abstract boolean doesRoleMatchAccountType(AccountDto accountDto);
-}
+An Enum defines the roles that can request the APIs. It has a method `doesRoleMatchAccountType:boolean` that is overridden by every role to check the match between the role of the user that is calling the API and the required role. All current roles can be checked using their types, except for `System` accounts as they are checked using the flag `systemAccount`.
 
+## `@AuthorizationConditionExpression`
+```java
+@Retention(RUNTIME)
+@Target({TYPE, METHOD}) // This annotation specifies where this annotation can be used - in this case, on methods.
+public @interface AuthorizationConditionExpression {
+    AuthorizationConditionNode node() default @AuthorizationConditionNode();
+    AuthorizationConditionSubExpression[] subExpressions() default {};
+}
 ```
+An annotation defines the root of expressions tree. A simple expression with one condition has one node. So, we need to create a tree where every node other than the root is a sub-expression. **A good solution would be having all nodes to be of type `AuthorizationConditionExpression` where every `AuthorizationConditionExpression` has a list of `AuthorizationConditionExpression`, but cyclic annotations are not allowed.** The implemented solution is the following, a `AuthorizationConditionExpression` has a node a list of sub-expressions. Every node is either a pointer node to another sub-expression, or a leaf holding the condition rule and the variable that the rule should be applied on. Every sub-expression represents a root of a sub-tree, holding an id, a logical operator, and a list of nodes. The branches of every sub-tree are evaluated by only one logical operator. So, if we have the following expression `A AND B OR C`, the expression tree should have 2 sub-trees, the first holds the nodes `A` and `B` with the Operator `AND`. Let's give this expression the id `2`. Another sub-tree should hold the sub-tree with the id `2` as a node, and a node `C` with the operator `OR`. Let's give this sub-expression the id `1`. The node of the root of this tree will have the sub-expression id pointing to the sub-expression `2`. Here is a the result:
+
+![Untitled Diagram drawio](https://user-images.githubusercontent.com/30390152/215454237-211bc94c-a60a-4220-9fd1-b34a94d52788.png)
+
+This figure shows how we should think of the expression tree, but in fact, it is just a list of sub-expression where every one points to another.
+
+## `@AuthorizationConditionNode`
+```java
+@Retention(RUNTIME)
+public @interface AuthorizationConditionNode {
+    String subExpressionId() default "";
+    AuthorizationConditionRule conditionRule() default AuthorizationConditionRule.NONE;
+    String variable() default ""; // path variable or body key
+}
+```
+As mentioned before, every node is either a pointer to the child sub-expression, or a leaf of the condition tree.
+- `subExpressionId` Tells what type a node is. If `subExpressionId` holds a value then it is a pointer. Otherwise, it is a leaf.
+- `conditionRule` An Enum variable holds the rule that should be tested in the filter.
+- `variable` The name of the variable that is passed in the request and we want to test its values. 
+If we are passing `vehicleId` in the body of a post request and we want to test if the user owns the vehicle, then the rule should be `OWNS_VEHICLE_BY_ID` and the variable should be `vehicleId`.
