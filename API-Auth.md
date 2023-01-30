@@ -69,6 +69,118 @@ public @interface AuthorizationConditionNode {
 ```
 As mentioned before, every node is either a pointer to the child sub-expression, or a leaf of the condition tree.
 - `subExpressionId` Tells what type a node is. If `subExpressionId` holds a value then it is a pointer. Otherwise, it is a leaf.
-- `conditionRule` An Enum variable holds the rule that should be tested in the filter.
+- `conditionRule` An Enum variable of type `AuthorizationConditionRule` holds the rule that should be tested in the filter.
 - `variable` The name of the variable that is passed in the request and we want to test its values. 
 If we are passing `vehicleId` in the body of a post request and we want to test if the user owns the vehicle, then the rule should be `OWNS_VEHICLE_BY_ID` and the variable should be `vehicleId`.
+
+## `AuthorizationConditionRule`
+An Enum having the rules that should be applied in the filter on some variable to test its values.
+```java
+public enum AuthorizationConditionRule {
+    NONE,
+    OWNS_VEHICLE_BY_ID,
+    OWNS_VEHICLE_BY_UUID,
+    OWNS_DEVICE_BY_ID,
+    OWNS_DEVICE_BY_IMEI,
+    OWNS_DRIVER_BY_ID;
+}
+```
+## `@AuthorizationConditionSubExpression`
+```java
+@Retention(RUNTIME)
+public @interface AuthorizationConditionSubExpression {
+    String id();
+    LogicalOperator operator();
+    AuthorizationConditionNode[] nodes();
+}
+```
+Every sub-expression is a node in the tree. 
+- `id` The id of the sub-expression.
+- `operator` The logical operator that joins all the nodes of the sub-expression.
+- `nodes` A list of `AuthorizationConditionNode`.
+As mentioned before, if we have some expression `A AND B AND C`, this can be represented with one sub-expression as it has only one operator. But if it is `A AND B OR C`, this needs more sub-expressions as it has two different operators.
+
+## `LogicalOperator`
+Enum data type to join the sub-expressions.
+```java
+public enum LogicalOperator {
+    OR,
+    AND
+}
+```
+
+# `@Authorization` Examples
+As mentioned before, `@Authorization` has a list of `@AuthorizationRule`. So, when adding an authorization annotation to a resource method, we need to decide if we need one rule or more. This can be decided by the requirements. For instance, if an API is authorized for (either a company account or an admin account) that own a vehicle, this needs one rule, but if we want to authorize an API for a company account that owns the vehicle or a system account (with no condition), this needs two rules.
+**IMPORTANT: rules are evaluated with OR operator, i.e., when one rule (role and condition) pass the tests, the API is authorized for the account.**
+Let's start with a simple example. We want to authorize an API for a system account only, this is only a role with no condition:
+```java
+@Authorization(
+    rules = {
+        @AuthorizationRule(
+            roles = AuthorizationRole.SYSTEM
+        )
+    }
+)
+```
+Another simple one is an company admin account that owns the vehicle. The vehicle id is passed with the name `vehicleId`. Here we can see that there is only one condition. So, the condition expression tree contains only the root with a node of type leaf.
+```java
+@Authorization(
+    rules = {
+        @AuthorizationRule(
+            roles = AuthorizationRole.COMPANY,
+            condition = @AuthorizationConditionExpression(
+                node = @AuthorizationConditionNode(variable = "vehicleId", conditionRule = AuthorizationConditionRule.OWNS_VEHICLE_BY_ID)
+            )
+        )
+    }
+)
+```
+Moving to an example with some more condition. Let's take the following expression:
+`(owns_driver(driverId) AND (owns_vehicle(vehicleId) OR owns_device(deviceId)))`
+Meaning, the account should own the driver (passed with the variable `driverId` and should owns either the vehicle (`vehicleId`) or the device (`deviceId`).
+```java
+@Authorization(
+    rules = {
+        @AuthorizationRule(
+            roles = {AuthorizationRole.CLIENT, AuthorizationRole.COMPANY},
+            condition = @AuthorizationConditionExpression(
+                    node = @AuthorizationConditionNode(subExpressionId = "1"),
+                    subExpressions = {
+                        @AuthorizationConditionSubExpression(
+                                id = "1",
+                                operator = LogicalOperator.AND,
+                                nodes = {
+                                    @AuthorizationConditionNode(variable = "driverId", conditionRule = AuthorizationConditionRule.OWNS_DRIVER_BY_ID),
+                                    @AuthorizationConditionNode(subExpressionId = "2")
+                                }
+                        ),
+                        @AuthorizationConditionSubExpression(
+                                id = "2",
+                                operator = LogicalOperator.OR,
+                                nodes = {
+                                    @AuthorizationConditionNode(variable = "vehicleId", conditionRule = AuthorizationConditionRule.OWNS_VEHICLE_BY_ID),
+                                    @AuthorizationConditionNode(variable = "deviceId", conditionRule = AuthorizationConditionRule.OWNS_DEVICE_BY_ID)
+                                }
+                        )
+                    }
+            )
+        )
+    }
+)
+```
+An example with multiple rules:
+```java
+@Authorization(
+    rules = {
+        @AuthorizationRule(
+            roles = AuthorizationRole.COMPANY,
+            condition = @AuthorizationConditionExpression(
+                node = @AuthorizationConditionNode(variable = "vehicleUuid", conditionRule = AuthorizationConditionRule.OWNS_VEHICLE_BY_UUID)
+            )
+        ),
+        @AuthorizationRule(
+            roles = AuthorizationRole.SYSTEM
+        )
+    }
+)
+```
