@@ -184,3 +184,8 @@ An example with multiple rules:
     }
 )
 ```
+
+# Authorization Filter
+`@Authorization` annotation defines the rules that should be tested in the filter. Now, we have to read these rules in the filter and check them.
+- We first check if the user is defined using the `SecurityContext` that should be defined with the `AuthenticationFilter`. So, the method/resource should be authenticated first to be authorized.
+- If the request authenticated, we read the request variables. They can be the following:
