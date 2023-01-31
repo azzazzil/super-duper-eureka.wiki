@@ -186,6 +186,86 @@ An example with multiple rules:
 ```
 
 # Authorization Filter
-`@Authorization` annotation defines the rules that should be tested in the filter. Now, we have to read these rules in the filter and check them.
-- We first check if the user is defined using the `SecurityContext` that should be defined with the `AuthenticationFilter`. So, the method/resource should be authenticated first to be authorized.
-- If the request authenticated, we read the request variables. They can be the following:
+- We first check if the user is authenticated using the `SecurityContext` that should be defined with the `AuthenticationFilter`. So, the method/resource should be authenticated first to be authorized.
+- If the request authenticated, we extract the request variables.
+- `@Authorization` annotation defines the rules that should be tested in the filter. Now, we have to read these rules in the filter and check them.
+- For every authentication rule, we check if the roles and the conditions were accepted. If that happens for one of the rules, we stop the tests and return. If no rule was accepted, we abort the request as unauthorized.
+
+## Extracting the request variables
+Request variables differ between different HTTP methods. `GET`, `POST`, `PUT`, and `DELETE` are the only HTTP methods that are accepted. Other than that, the request will be aborted with `Unsupported HTTP method`.
+### `GET` and `DELETE` Requests
+These request have their variables as parameters in the endpoint. They can be defined as:
+- `Path Variables`: They are parameters predefined in the endpoint. Example `/api/v1/vehicle/{vehicleId}`. In this example we can see that this API accept a variable `vehicleId`.
+- `Query Parameter`: If we want to pass the vehicle id to the resource method, we pass it as the following: `/api/v1/vehicle?vehicleId=1`.
+For these types of HTTP methods, a multi-valued map with the variable name as the key, and a list of values as the value of the key, we can reach the variables to be tested. So, if we are passing `vehicleId` as path variable or query parameter, there will be a key/value in the map for it, for instance:
+```
+key: vehicleId
+value: [123456]
+```
+### POST and PUT requests
+variables in these requests are in the body. So, we need to process the body, extract the variables with their values and fill a multi-valued map by them.
+Request bodies can have the values directly:
+```json
+{
+    "vehicleId": 12345
+}
+```
+Or it can be more complicated:
+```json
+{
+    "somekey": {
+        "maindata": [
+            {
+                "subdata": {
+                    "vehicleId": 1
+                    .
+                    .
+                },
+                "subdata": {
+                    "vehicleId": 2
+                    .
+                    .
+                },
+                "subdata": {
+                    "vehicleId": 3
+                    .
+                    .
+                }
+            }
+        ]
+    }
+}
+```
+In such case, the resulting multi-valued map should have:
+```
+key: vehicleId
+value: [1, 2, 3]
+```
+
+# Authorization Condition Checker Service
+Now, we have a multi-valued map of every variable with a list of values. We can check every condition by its variable with the matching variable in the map.
+The `AuthorizationConditionCheckerService` is the service responsible of testing the conditions. Every `AuthorizationConditionRule` should have a matching checking service. For example, `ConditionOwnsVehiclesByIdsCheckerService` is responsible for testing the conditions on the owning of vehicles that are passed in the request by their ids. 
+```java
+@Stateless
+@LocalBean
+public class ConditionOwnsVehiclesByIdsCheckerService {
+
+    @EJB
+    protected AuthServiceRemote authService;
+
+    public boolean check(Long accountId, List<Object> vehiclesIds) throws TrackingException {
+        try {
+            List<Long> ids = vehiclesIds.stream().map(v -> Long.parseLong(v.toString())).collect(Collectors.toList());
+            return authService.doesAccountOwnVehciles(accountId, ids);
+        } catch (Exception e) {
+            throw new TrackingException(TrackingExceptionType.BadRequest, e.getMessage(), e);
+        }
+    }
+}
+```
+## Adding New Authorization Condition Checker Service
+To add new condition checker service, we need to do the following:
+1. Add the new service in `SafeeTracking-services\src\main\java\com\safee\tracking\api\authorization`.
+2. Add new condition rule in `SafeeTrackingClient\src\main\java\com\safee\tracking\api\authorization\AuthorizationConditionRule.java`.
+3. Inject the service and use its case in `SafeeTracking-services\src\main\java\com\safee\tracking\api\authorization\AuthorizationConditionCheckerService.java`.
+4. 
